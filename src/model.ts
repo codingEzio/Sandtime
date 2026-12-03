@@ -62,7 +62,11 @@ const object = (x: unknown): x is Record<string, unknown> =>
   !!x && typeof x === "object" && !Array.isArray(x);
 const inRange = (x: unknown, lo: number, hi: number): x is number =>
   typeof x === "number" && Number.isFinite(x) && x >= lo && x <= hi;
-export function validBirth(value: string, allowFuture = false): boolean {
+export function validBirth(
+  value: string,
+  allowFuture = false,
+  now = new Date(),
+): boolean {
   if (!value) return true;
   const m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(value);
   if (!m) return false;
@@ -75,7 +79,6 @@ export function validBirth(value: string, allowFuture = false): boolean {
     d.getUTCDate() !== day
   ) return false;
   if (allowFuture) return true;
-  const now = new Date();
   const today = `${String(now.getFullYear()).padStart(4, "0")}-${
     String(now.getMonth() + 1).padStart(2, "0")
   }-${String(now.getDate()).padStart(2, "0")}`;
@@ -149,7 +152,7 @@ export function persist(
   return encoded;
 }
 export function age(birth: string, now = new Date()): number | null {
-  if (!birth || !validBirth(birth)) return null;
+  if (!birth || !validBirth(birth, false, now)) return null;
   const [y, m = 1, d = 1] = birth.split("-").map(Number);
   const anniversary = (year: number) => {
     const date = new Date(0);

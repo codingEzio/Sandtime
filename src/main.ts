@@ -1,4 +1,5 @@
 import { mountHourglass } from "./renderer.ts";
+import { lifespanReading } from "./lifespan.js";
 import {
   age,
   applyLegacyAppearance,
@@ -83,6 +84,8 @@ const words = {
     reset: "Reset to current age",
     preview: "Preview age",
     years: "years",
+    remaining: "Remaining: {value} years",
+    beyond: "{value} years beyond target",
     approx: "Approximate date",
     readError: "Saved data could not be read. It has not been changed.",
     importReplace:
@@ -149,6 +152,8 @@ const words = {
     reset: "重設為目前年齡",
     preview: "預覽年齡",
     years: "歲",
+    remaining: "剩餘 {value} 年",
+    beyond: "超出目標 {value} 年",
     approx: "約略日期",
     readError: "無法讀取已儲存資料，原資料未變更。",
     importReplace: "Sandtime 備份會取代目前資料。繼續？",
@@ -214,6 +219,8 @@ const words = {
     reset: "重设为当前年龄",
     preview: "预览年龄",
     years: "岁",
+    remaining: "剩余 {value} 年",
+    beyond: "超出目标 {value} 年",
     approx: "约略日期",
     readError: "无法读取已保存数据，原数据未更改。",
     importReplace: "Sandtime 备份会替换当前数据。继续？",
@@ -238,7 +245,7 @@ try {
 const t = (k: keyof typeof words.en) => words[state.language][k];
 let preview: number | null = null;
 root.innerHTML =
-  `<header><div class="brand"><span class="brand-mark">◌</span><strong>SANDTIME</strong></div><button id="settings" class="icon" type="button" aria-label="Settings">⚙</button></header><section class="stage"><div class="stage-head"><label><span id="peopleLabel"></span><select id="person"></select></label><button id="add" class="secondary" type="button"></button></div><div class="scene-wrap"><div id="scene"></div><div id="overlay" class="overlay"></div></div><div class="scrub"><label for="scrub" id="previewLabel"></label><input id="scrub" type="range" min="0" max="100" step="0.1"><button id="reset" type="button" class="secondary"></button></div></section><aside id="panel" hidden><div class="panel-head"><h1 id="settingsTitle"></h1><button id="close" class="icon" type="button">×</button></div><div id="content"></div></aside><div id="status" role="status" aria-live="polite"></div><input id="file" type="file" accept="application/json,.json" hidden>`;
+  `<header><div class="brand"><span class="brand-mark">◌</span><strong>SANDTIME</strong></div><button id="settings" class="icon" type="button" aria-label="Settings">⚙</button></header><section class="stage"><div class="stage-head"><label><span id="peopleLabel"></span><select id="person"></select></label><button id="add" class="secondary" type="button"></button></div><div class="scene-wrap"><div id="scene"></div><div id="overlay" class="overlay"></div></div><div class="scrub"><label for="scrub" id="previewLabel"></label><span id="lifespanReading"></span><input id="scrub" type="range" min="0" max="100" step="0.1"><button id="reset" type="button" class="secondary"></button></div></section><aside id="panel" hidden><div class="panel-head"><h1 id="settingsTitle"></h1><button id="close" class="icon" type="button">×</button></div><div id="content"></div></aside><div id="status" role="status" aria-live="polite"></div><input id="file" type="file" accept="application/json,.json" hidden>`;
 const el = <T extends HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 const scene = el<HTMLDivElement>("scene"),
@@ -361,18 +368,29 @@ function renderScene(visual: State = state) {
   scrub.disabled = !active;
   scrub.max = String(target ?? 100);
   scrub.value = String(Math.min(shown ?? 0, target ?? 100));
+  const number = new Intl.NumberFormat(state.language, {
+    maximumFractionDigits: 1,
+  });
+  const reading = active ? lifespanReading(shown!, target!) : null;
   el("previewLabel").textContent = active
-    ? `${t("age")} ${
-      new Intl.NumberFormat(state.language, { maximumFractionDigits: 1 })
-        .format(shown!)
-    } ${t("years")}${
+    ? `${t(preview === null ? "age" : "preview")} ${number.format(shown!)} ${
+      t("years")
+    }${
       p!.birth.length < 10 || p!.tentative || p!.source === "estimate"
         ? ` · ${t("approx")}`
         : ""
     }`
     : t("preview");
+  const summary = el("lifespanReading");
+  summary.hidden = !reading;
+  summary.textContent = reading
+    ? t(reading.beyond ? "beyond" : "remaining").replace(
+      "{value}",
+      number.format(reading.beyond || reading.remaining),
+    )
+    : "";
   renderer.update({
-    progress: active ? Math.max(0, Math.min(1, shown! / target!)) : 0,
+    progress: reading?.progress ?? 0,
     profile: p?.profile ?? "masculine",
     ink: getComputedStyle(document.documentElement).getPropertyValue("--ink")
       .trim(),

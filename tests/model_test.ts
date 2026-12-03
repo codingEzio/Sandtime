@@ -1,3 +1,4 @@
+import { lifespanReading } from "../src/lifespan.js";
 import {
   age,
   applyLegacyAppearance,
@@ -430,4 +431,17 @@ Deno.test("a failed pre-write read never attempts to write", () => {
     "pre-read failure reported",
   );
   assert(!wrote, "no write attempted");
+});
+
+Deno.test("age uses the supplied date and the lifespan reading clamps progress", () => {
+  assert(age("2200-02-28", new Date(2200, 1, 27)) === null, "not born");
+  assert(age("2200-02-28", new Date(2200, 1, 28)) === 0, "birthday");
+  assert(age("2000-02-29", new Date(2001, 1, 28)) === 1, "leap birthday");
+  const younger = lifespanReading(30, 80);
+  assert(younger.progress === 0.375 && younger.remaining === 50, "remaining");
+  const older = lifespanReading(80, 75);
+  assert(
+    older.progress === 1 && older.remaining === 0 && older.beyond === 5,
+    "over target",
+  );
 });
