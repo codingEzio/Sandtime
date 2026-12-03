@@ -1,4 +1,4 @@
-import { mountHourglass } from "./renderer.ts";
+import type { HourglassOptions, mountHourglass } from "./renderer.ts";
 import { lifespanReading } from "./lifespan.js";
 import {
   age,
@@ -21,6 +21,13 @@ import {
 
 const words = {
   en: {
+    scenario: "Preview without a profile",
+    resetPreview: "Reset preview",
+    target: "Lifespan",
+    figureOn: "Show anatomical figure",
+    figureOff: "Show simple hourglass",
+    figureError: "Could not load the anatomical figure. Try again.",
+    savePerson: "Save person",
     people: "People",
     add: "Add person",
     name: "Name",
@@ -33,6 +40,7 @@ const words = {
     delete: "Remove person",
     confirm: "Remove this person?",
     empty: "Add a person to begin",
+    noProfiles: "No profiles",
     unknown: "Set a birth date and lifespan to begin",
     future: "Birth date is in the future",
     settings: "Settings",
@@ -93,6 +101,13 @@ const words = {
     format: "Choose a JSON file",
   },
   "zh-Hant": {
+    scenario: "不使用人物資料預覽",
+    resetPreview: "重設預覽",
+    target: "壽命",
+    figureOn: "顯示解剖圖",
+    figureOff: "顯示簡易沙漏",
+    figureError: "無法載入解剖圖，請重試。",
+    savePerson: "儲存人物",
     people: "人物",
     add: "新增人物",
     name: "名稱",
@@ -105,6 +120,7 @@ const words = {
     delete: "移除人物",
     confirm: "移除此人物？",
     empty: "新增人物以開始",
+    noProfiles: "沒有資料",
     unknown: "設定出生日期與壽命以開始",
     future: "出生日期尚未到來",
     settings: "設定",
@@ -160,6 +176,13 @@ const words = {
     format: "選擇 JSON 檔案",
   },
   "zh-Hans": {
+    scenario: "不使用人物资料预览",
+    resetPreview: "重设预览",
+    target: "寿命",
+    figureOn: "显示解剖图",
+    figureOff: "显示简易沙漏",
+    figureError: "无法加载解剖图，请重试。",
+    savePerson: "保存人物",
     people: "人物",
     add: "新增人物",
     name: "名称",
@@ -172,6 +195,7 @@ const words = {
     delete: "移除人物",
     confirm: "移除此人物？",
     empty: "新增人物以开始",
+    noProfiles: "没有资料",
     unknown: "设置出生日期与寿命以开始",
     future: "出生日期尚未到来",
     settings: "设置",
@@ -228,7 +252,16 @@ const words = {
   },
 } as const;
 const root = document.querySelector<HTMLElement>("#app")!;
+const showcase = root.hasAttribute("data-showcase");
+const query = new URLSearchParams(location.search);
+const compactMode = showcase || query.get("view") === "compact";
+root.toggleAttribute("data-compact", compactMode);
 let state: State = blank();
+const requestedLanguage = query.get("lang");
+if (
+  showcase && (requestedLanguage === "en" || requestedLanguage === "zh-Hant" ||
+    requestedLanguage === "zh-Hans")
+) state.language = requestedLanguage;
 let expected: string | null = null;
 let blocked: "read" | "unverified" | "conflict" | null = null;
 let saving = false;
@@ -238,14 +271,39 @@ try {
     const parsed = JSON.parse(expected);
     if (!validState(parsed)) throw Error();
     state = parsed;
+  } else if (showcase) {
+    // These numeric inputs originated on this exact Showcase origin.
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem("showcase.sandtime.v1") ?? "null",
+      );
+      const candidate = {
+        ...state,
+        scenario: { age: saved?.age, target: saved?.life },
+      };
+      if (validState(candidate)) state = candidate;
+    } catch { /* Keep the defaults when the previous preview was invalid. */ }
   }
 } catch {
   blocked = "read";
 }
 const t = (k: keyof typeof words.en) => words[state.language][k];
 let preview: number | null = null;
+let previewTarget: number | null = null;
+const defaultScenario = { age: 28, target: 82 };
+let simple = compactMode;
+let renderer: ReturnType<typeof mountHourglass> | undefined;
+let options: HourglassOptions;
 root.innerHTML =
-  `<header><div class="brand"><span class="brand-mark">◌</span><strong>SANDTIME</strong></div><button id="settings" class="icon" type="button" aria-label="Settings">⚙</button></header><section class="stage"><div class="stage-head"><label><span id="peopleLabel"></span><select id="person"></select></label><button id="add" class="secondary" type="button"></button></div><div class="scene-wrap"><div id="scene"></div><div id="overlay" class="overlay"></div></div><div class="scrub"><label for="scrub" id="previewLabel"></label><span id="lifespanReading"></span><input id="scrub" type="range" min="0" max="100" step="0.1"><button id="reset" type="button" class="secondary"></button></div></section><aside id="panel" hidden><div class="panel-head"><h1 id="settingsTitle"></h1><button id="close" class="icon" type="button">×</button></div><div id="content"></div></aside><div id="status" role="status" aria-live="polite"></div><input id="file" type="file" accept="application/json,.json" hidden>`;
+  `<header><div class="brand"><span class="brand-mark">◌</span><strong>SANDTIME</strong></div><button id="settings" class="icon" type="button" aria-label="Settings">⚙</button></header><section class="stage"><div class="stage-head"><label><span id="peopleLabel"></span><select id="person"></select></label><button id="add" class="secondary" type="button"></button></div><div class="scene-wrap"><div id="scene"></div>${
+    compactMode
+      ? `<div class="hourglass" aria-hidden="true"><span></span><span></span></div>`
+      : ""
+  }<div id="overlay" class="overlay"></div></div>${
+    compactMode
+      ? `<div class="scenario"><label><span id="ageLabel"></span><input id="age-number" type="number" min="0" max="200" step="0.1" inputmode="decimal" required></label><label><span id="targetLabel"></span><input id="life-number" type="number" min="1" max="200" step="0.1" inputmode="decimal" required></label></div>`
+      : ""
+  }<div class="scrub"><label for="scrub" id="previewLabel"></label><span id="lifespanReading"></span><input id="scrub" type="range" min="0" max="100" step="0.1"><button id="reset" type="button" class="secondary"></button></div></section><aside id="panel" hidden aria-labelledby="settingsTitle"><div class="panel-head"><h1 id="settingsTitle"></h1><button id="close" class="icon" type="button">×</button></div><div id="content"></div></aside><div id="status" role="status" aria-live="polite"></div><input id="file" type="file" accept="application/json,.json" hidden>`;
 const el = <T extends HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 const scene = el<HTMLDivElement>("scene"),
@@ -254,7 +312,19 @@ const scene = el<HTMLDivElement>("scene"),
   content = el<HTMLElement>("content"),
   status = el<HTMLElement>("status"),
   scrub = el<HTMLInputElement>("scrub");
-const renderer = mountHourglass(scene);
+if (showcase) root.querySelector(".stage-head")!.append(el("settings"));
+function setFigure() {
+  scene.hidden = simple;
+  const hourglass = root.querySelector<HTMLElement>(".hourglass");
+  if (hourglass) hourglass.hidden = !simple;
+  if (!simple) renderer?.update(options);
+}
+async function ensureFigure() {
+  if (!renderer) {
+    const { mountHourglass } = await import("./renderer.ts");
+    renderer = mountHourglass(scene);
+  }
+}
 function message(s: string) {
   status.textContent = s;
 }
@@ -277,7 +347,7 @@ addEventListener("storage", (event) => {
     message(blockedMessage());
   }
 });
-async function save(next: State): Promise<boolean> {
+async function save(next: State, freezeControls = true): Promise<boolean> {
   if (blocked) {
     message(blockedMessage());
     return false;
@@ -297,14 +367,14 @@ async function save(next: State): Promise<boolean> {
   saving = true;
   // Prevent a second user edit while the Web Lock is pending: its state would
   // otherwise be based on the previous snapshot and must be rejected.
-  const controls = Array.from(
-    root.querySelectorAll<
+  const controls = freezeControls
+    ? Array.from(root.querySelectorAll<
       | HTMLInputElement
       | HTMLButtonElement
       | HTMLSelectElement
       | HTMLTextAreaElement
-    >("input, button, select, textarea"),
-  );
+    >("input, button, select, textarea"))
+    : [];
   const disabled = controls.map((control) => control.disabled);
   controls.forEach((control) => control.disabled = true);
   message(t("saving"));
@@ -357,30 +427,72 @@ function selected(): Person | undefined {
   return state.people.find((p) => p.id === state.selected);
 }
 function renderScene(visual: State = state) {
-  const p = selected(),
-    current = p ? age(p.birth) : null,
-    target = p?.lifespan ?? null,
-    shown = preview ?? current;
-  const active = current !== null && target !== null;
-  el("overlay").textContent = p
-    ? active ? "" : p.birth && !validBirth(p.birth) ? t("future") : t("unknown")
+  const p = selected();
+  const current = p ? age(p.birth) : null;
+  const configured = current !== null && p?.lifespan != null;
+  const approximate = p &&
+    (p.birth.length < 10 || p.tentative || p.source === "estimate");
+  const scenario = state.scenario ?? defaultScenario;
+  const target = previewTarget ??
+    (configured ? p.lifespan : compactMode ? scenario.target : null);
+  const shown = preview ??
+    (configured ? current : compactMode ? scenario.age : null);
+  const active = shown !== null && target !== null;
+  el("reset").textContent = t(
+    compactMode && !configured ? "resetPreview" : "reset",
+  );
+  const overlay = el("overlay");
+  overlay.textContent = configured
+    ? compactMode && approximate ? t("approx") : ""
+    : compactMode
+    ? t("scenario")
+    : p
+    ? p.birth && !validBirth(p.birth) ? t("future") : t("unknown")
     : t("empty");
+  overlay.hidden = !overlay.textContent;
   scrub.disabled = !active;
-  scrub.max = String(target ?? 100);
-  scrub.value = String(Math.min(shown ?? 0, target ?? 100));
+  scrub.max = String(compactMode ? 200 : target ?? 100);
+  scrub.value = String(
+    compactMode ? shown ?? 0 : Math.min(shown ?? 0, target ?? 100),
+  );
   const number = new Intl.NumberFormat(state.language, {
     maximumFractionDigits: 1,
   });
-  const reading = active ? lifespanReading(shown!, target!) : null;
-  el("previewLabel").textContent = active
-    ? `${t(preview === null ? "age" : "preview")} ${number.format(shown!)} ${
+  const reading = active ? lifespanReading(shown, target) : null;
+  el("previewLabel").textContent = active && !compactMode
+    ? `${t(preview === null ? "age" : "preview")} ${number.format(shown)} ${
       t("years")
     }${
-      p!.birth.length < 10 || p!.tentative || p!.source === "estimate"
+      p && (p.birth.length < 10 || p.tentative || p.source === "estimate")
         ? ` · ${t("approx")}`
         : ""
     }`
     : t("preview");
+  if (compactMode) {
+    const fields = [
+      el<HTMLInputElement>("age-number"),
+      el<HTMLInputElement>("life-number"),
+    ];
+    for (const [index, value] of [shown, target].entries()) {
+      if (document.activeElement !== fields[index]) {
+        fields[index].value = value === null
+          ? ""
+          : String(Math.round(value * 10) / 10);
+      }
+    }
+    scrub.setAttribute(
+      "aria-valuetext",
+      `${number.format(shown ?? 0)} ${t("years")}`,
+    );
+    root.style.setProperty(
+      "--spent",
+      String((reading?.progress ?? 0) * 100) + "%",
+    );
+    root.style.setProperty(
+      "--remaining",
+      String((1 - (reading?.progress ?? 0)) * 100) + "%",
+    );
+  }
   const summary = el("lifespanReading");
   summary.hidden = !reading;
   summary.textContent = reading
@@ -389,7 +501,7 @@ function renderScene(visual: State = state) {
       number.format(reading.beyond || reading.remaining),
     )
     : "";
-  renderer.update({
+  options = {
     progress: reading?.progress ?? 0,
     profile: p?.profile ?? "masculine",
     ink: getComputedStyle(document.documentElement).getPropertyValue("--ink")
@@ -399,15 +511,21 @@ function renderScene(visual: State = state) {
     grainSize: visual.grainSize,
     grainCount: visual.grainCount,
     widthScale: visual.widthScale,
-  });
+  };
+  setFigure();
 }
 function render() {
   document.documentElement.lang = state.language;
   document.documentElement.dataset.theme = state.theme;
-  document.documentElement.dataset.font = state.font ?? "system";
+  document.documentElement.dataset.font = showcase
+    ? "system"
+    : state.font ?? "system";
+  if (compactMode) {
+    el("ageLabel").textContent = t("age");
+    el("targetLabel").textContent = t("target");
+  }
   el("peopleLabel").textContent = t("people");
   el("add").textContent = t("add");
-  el("reset").textContent = t("reset");
   el("settingsTitle").textContent = t("settings");
   el("settings").setAttribute("aria-label", t("settings"));
   el("close").setAttribute("aria-label", t("close"));
@@ -415,7 +533,7 @@ function render() {
     ? state.people.map((p) =>
       `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`
     ).join("")
-    : `<option value="">${escapeHtml(t("empty"))}</option>`;
+    : `<option value="">${escapeHtml(t("noProfiles"))}</option>`;
   personSelect.value = state.selected;
   personSelect.disabled = !state.people.length;
   const p = selected();
@@ -443,6 +561,12 @@ function render() {
             t("legacyAppearance")
           }</button>`
           : ""
+      }${
+        compactMode
+          ? `<button class="secondary" type="submit">${
+            t("savePerson")
+          }</button>`
+          : ""
       }<button class="danger" id="delete" type="button">${
         t("delete")
       }</button></form></section>`
@@ -453,17 +577,25 @@ function render() {
         t(v as "system" | "light" | "dark")
       }</option>`
     ).join("")
-  }</select></label><label>${
-    t("font")
-  }<select id="font"><option value="system" ${
-    (state.font ?? "system") === "system" ? "selected" : ""
-  }>${t("fontSystem")}</option><option value="pixel" ${
-    state.font === "pixel" ? "selected" : ""
-  }>${t("fontPixel")}</option></select></label><label>${
+  }</select></label>${
+    showcase
+      ? ""
+      : `<label>${t("font")}<select id="font"><option value="system" ${
+        (state.font ?? "system") === "system" ? "selected" : ""
+      }>${t("fontSystem")}</option><option value="pixel" ${
+        state.font === "pixel" ? "selected" : ""
+      }>${t("fontPixel")}</option></select></label>`
+  }<label>${
     t("language")
   }<select id="language"><option value="en">English</option><option value="zh-Hant">繁體中文</option><option value="zh-Hans">简体中文</option></select></label></section><section><h2>${
     t("sand")
   }</h2>${
+    compactMode
+      ? `<button id="figure" class="secondary" type="button">${
+        t(simple ? "figureOn" : "figureOff")
+      }</button>`
+      : ""
+  }${
     ([["speed", "speed", .25, 3, .25], ["grainSize", "size", .5, 2, .1], [
       "grainCount",
       "count",
@@ -496,13 +628,31 @@ function render() {
     });
     render();
   };
-  el<HTMLSelectElement>("font").onchange = async (e) => {
-    await save({
-      ...state,
-      font: (e.target as HTMLSelectElement).value as "system" | "pixel",
-    });
-    render();
-  };
+  if (compactMode) {
+    const figureButton = el<HTMLButtonElement>("figure");
+    figureButton.onclick = async () => {
+      figureButton.disabled = true;
+      try {
+        if (simple) await ensureFigure();
+        simple = !simple;
+        figureButton.textContent = t(simple ? "figureOn" : "figureOff");
+        setFigure();
+      } catch {
+        message(t("figureError"));
+      } finally {
+        figureButton.disabled = false;
+      }
+    };
+  }
+  if (!showcase) {
+    el<HTMLSelectElement>("font").onchange = async (e) => {
+      await save({
+        ...state,
+        font: (e.target as HTMLSelectElement).value as "system" | "pixel",
+      });
+      render();
+    };
+  }
   el<HTMLSelectElement>("language").onchange = async (e) => {
     await save({
       ...state,
@@ -530,7 +680,7 @@ function render() {
   );
   if (p) {
     const form = el<HTMLFormElement>("personForm");
-    form.onchange = async () => {
+    const savePerson = async () => {
       const fd = new FormData(form),
         name = String(fd.get("name")).trim(),
         birth = String(fd.get("birth")).trim(),
@@ -561,9 +711,17 @@ function render() {
         })
       ) {
         preview = null;
+        previewTarget = null;
         render();
-      } else render();
+        if (compactMode) el<HTMLButtonElement>("close").focus();
+      } else if (!compactMode) render();
     };
+    if (compactMode) {
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        void savePerson();
+      };
+    } else form.onchange = savePerson;
     if (p.legacyProfile) {
       el<HTMLButtonElement>("applyLegacy").onclick = async () => {
         try {
@@ -578,6 +736,7 @@ function render() {
       const people = state.people.filter((x) => x.id !== p.id);
       if (await save({ ...state, people, selected: people[0]?.id ?? "" })) {
         preview = null;
+        previewTarget = null;
         render();
       }
     };
@@ -634,6 +793,7 @@ function render() {
 personSelect.onchange = async () => {
   if (await save({ ...state, selected: personSelect.value })) {
     preview = null;
+    previewTarget = null;
     render();
   } else render();
 };
@@ -647,6 +807,7 @@ el<HTMLButtonElement>("add").onclick = async () => {
   };
   if (await save({ ...state, people: [...state.people, p], selected: p.id })) {
     preview = null;
+    previewTarget = null;
     panel.hidden = false;
     render();
     content.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
@@ -654,17 +815,53 @@ el<HTMLButtonElement>("add").onclick = async () => {
 };
 el<HTMLButtonElement>("settings").onclick = () => {
   panel.hidden = !panel.hidden;
+  if (!panel.hidden) el<HTMLButtonElement>("close").focus();
 };
 el<HTMLButtonElement>("close").onclick = () => {
   panel.hidden = true;
   el<HTMLButtonElement>("settings").focus();
 };
+panel.onkeydown = (event) => {
+  if (event.key === "Escape") el<HTMLButtonElement>("close").click();
+};
+async function saveScenario() {
+  const p = selected();
+  if (p?.lifespan != null && age(p.birth) !== null) return;
+  const last = state.scenario ?? defaultScenario;
+  const scenario = {
+    age: preview ?? last.age,
+    target: previewTarget ?? last.target,
+  };
+  await save({ ...state, scenario }, false);
+}
+if (compactMode) {
+  for (const field of ["age-number", "life-number"]) {
+    const input = el<HTMLInputElement>(field);
+    input.oninput = () => {
+      if (!input.validity.valid) return;
+      if (field === "age-number") preview = input.valueAsNumber;
+      else previewTarget = input.valueAsNumber;
+      renderScene();
+    };
+    input.onchange = () => {
+      if (input.validity.valid) void saveScenario();
+    };
+    input.onblur = () => renderScene();
+  }
+  scrub.onchange = () => void saveScenario();
+}
 scrub.oninput = () => {
   preview = Number(scrub.value);
   renderScene();
 };
-el<HTMLButtonElement>("reset").onclick = () => {
+el<HTMLButtonElement>("reset").onclick = async () => {
+  const p = selected();
+  if (
+    compactMode && (p?.lifespan == null || age(p.birth) === null) &&
+    !(await save({ ...state, scenario: defaultScenario }, false))
+  ) return;
   preview = null;
+  previewTarget = null;
   renderScene();
 };
 el<HTMLInputElement>("file").onchange = async (e) => {
@@ -701,6 +898,10 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener(
   () => renderScene(),
 );
 render();
+if (!simple) {
+  void ensureFigure().then(setFigure).catch(() => message(t("figureError")));
+}
+if (showcase) document.body.dataset.demoReady = "true";
 if (blocked) message(blockedMessage());
 let drag: { pointer: number; y: number; start: number; range: number } | null =
   null;
@@ -754,7 +955,7 @@ scene.addEventListener("wheel", (event) => {
   renderScene();
 }, { passive: false });
 
-if ("serviceWorker" in navigator) {
+if (!showcase && "serviceWorker" in navigator) {
   void navigator.serviceWorker.register("/sw.js").then(async (registration) => {
     await navigator.serviceWorker.ready;
     if (!blocked && !status.textContent) message(t("offlineReady"));
@@ -762,4 +963,4 @@ if ("serviceWorker" in navigator) {
   }).catch(() => {
     if (!blocked && !status.textContent) message(t("offlineUnavailable"));
   });
-} else if (!blocked) message(t("offlineUnavailable"));
+} else if (!showcase && !blocked) message(t("offlineUnavailable"));

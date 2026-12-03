@@ -20,6 +20,7 @@ export type State = {
   grainCount: number;
   widthScale: number;
   motion: boolean;
+  scenario?: { age: number; target: number };
 };
 export const key = "sandtime.state.v1";
 /** Bounded for local browser storage and import processing; existing files are never changed on refusal. */
@@ -95,7 +96,10 @@ export function validState(x: unknown): x is State {
     !["en", "zh-Hant", "zh-Hans"].includes(String(x.language)) ||
     !inRange(x.speed, .25, 3) || !inRange(x.grainSize, .5, 2) ||
     !inRange(x.grainCount, 40, 340) || !inRange(x.widthScale, .75, 1.25) ||
-    typeof x.motion !== "boolean"
+    typeof x.motion !== "boolean" ||
+    (x.scenario !== undefined &&
+      (!object(x.scenario) || !inRange(x.scenario.age, 0, 200) ||
+        !inRange(x.scenario.target, 1, 200)))
   ) return false;
   const ids = new Set<string>();
   for (const p of x.people) {
