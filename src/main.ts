@@ -291,6 +291,7 @@ const t = (k: keyof typeof words.en) => words[state.language][k];
 let preview: number | null = null;
 let previewTarget: number | null = null;
 const defaultScenario = { age: 28, target: 82 };
+const anatomyFirst = showcase && query.get("view") !== "compact";
 let simple = compactMode;
 let renderer: ReturnType<typeof mountHourglass> | undefined;
 let options: HourglassOptions;
@@ -322,7 +323,7 @@ function setFigure() {
 async function ensureFigure() {
   if (!renderer) {
     const { mountHourglass } = await import("./renderer.ts");
-    renderer = mountHourglass(scene);
+    renderer ??= mountHourglass(scene);
   }
 }
 function message(s: string) {
@@ -898,8 +899,13 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener(
   () => renderScene(),
 );
 render();
-if (!simple) {
-  void ensureFigure().then(setFigure).catch(() => message(t("figureError")));
+if (anatomyFirst || !simple) {
+  void ensureFigure().then(() => {
+    simple = false;
+    setFigure();
+    const figure = el<HTMLButtonElement>("figure");
+    if (figure) figure.textContent = t("figureOff");
+  }).catch(() => message(t("figureError")));
 }
 if (showcase) document.body.dataset.demoReady = "true";
 if (blocked) message(blockedMessage());
