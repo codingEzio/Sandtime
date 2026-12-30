@@ -1,6 +1,15 @@
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
+if (await Deno.stat(join(root, "app.toml")).then(
+  (file) => file.isFile,
+  (error) => {
+    if (error instanceof Deno.errors.NotFound) return false;
+    throw error;
+  },
+)) {
+  throw Error("Use zp apply sandtime. Legacy service generation disabled.");
+}
 const workspace = dirname(root),
   runtime = join(root, "Local", "runtime"),
   deploy = join(root, "deploy");

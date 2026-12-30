@@ -59,6 +59,12 @@ its URL. `deno task check` checks TypeScript and the import/persistence model.
 
 ## Local service integration
 
+In this workspace, use `just build` and `zp apply sandtime` for first
+activation, then `zp rebuild sandtime` for updates. Check with
+`zp status sandtime`. Keep the original LAN port and browser origin.
+
+### Standalone legacy checkouts without app.toml
+
 `deno run -A scripts/service.ts --prepare` generates an ignored Process Compose and macOS
 LaunchAgent configuration. `--install` requires the shared workspace port
 registry and refuses an existing agent. Both modes reuse a matching pair of regular generated files without changing
