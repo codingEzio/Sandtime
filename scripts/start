@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+umask 077
+: "${ZP_CONFIG_DIR:?}" "${ZP_CACHE_DIR:?}" "${ZP_LOG_DIR:?}" "${ZP_PORT:?}"
+export DENO_DIR="$ZP_CACHE_DIR/deno"
+exec /opt/homebrew/bin/deno run --no-prompt --cached-only \
+  --allow-read="dist,scripts,$ZP_CONFIG_DIR,$ZP_LOG_DIR" --allow-write="$ZP_LOG_DIR" \
+  --allow-env=ZP_ID,ZP_PORT,ZP_VERIFY,ZP_CONFIG_DIR,ZP_LOG_DIR \
+  --allow-net="0.0.0.0:$ZP_PORT,127.0.0.1:$ZP_PORT" scripts/serve.ts --zp
